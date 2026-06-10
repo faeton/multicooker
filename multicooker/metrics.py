@@ -234,6 +234,14 @@ def _flavor_subdirs(flavor: str) -> list[str]:
         return ["projects"]
     if flavor == "codex":
         return ["sessions"]
+    if flavor == "triad":
+        # Must mirror _usage_volumes("triad") in compose_render: the claude
+        # driver writes projects/ and the in-cell codex reviewer writes
+        # sessions/. Pre-create BOTH on the host so the bind sources exist
+        # with the host user's ownership — otherwise Docker auto-creates them
+        # as root and the node-user CLIs silently can't write their ledgers
+        # (which is why triad cells reported empty token usage).
+        return ["projects", "sessions"]
     if flavor == "agy":
         return ["tmp", "history"]
     return []

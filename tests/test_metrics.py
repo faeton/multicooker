@@ -250,3 +250,41 @@ def test_sum_usage_tolerates_non_list_models():
     assert totals is not None
     assert totals["total_tokens"] == 15
     assert totals["models"] == ["gpt-5"]
+
+
+def test_triad_usage_dir_pre_creates_mount_subdirs(tmp_path: Path):
+    # Regression: triad's _usage_volumes mounts {root}/projects and
+    # {root}/sessions, so prepare_usage_dir MUST pre-create both on the host —
+    # otherwise Docker auto-creates them as root and the node-user CLIs can't
+    # write their ledgers (triad reported empty token usage). Lock the
+    # subdirs to the mounts in compose_render.
+    from multicooker import compose_render
+
+    cook = tmp_path / "cook"
+    root = metrics.prepare_usage_dir(cook, "participant", "lead", "triad")
+    assert (root / "projects").is_dir()
+    assert (root / "sessions").is_dir()
+
+    # Every subdir a triad mount targets must be pre-created by prepare_usage_dir.
+    mounts = compose_render._usage_volumes("triad", cook, "participant", "lead")
+    mounted_subdirs = {
+        spec.split(":", 1)[0].rsplit("/", 1)[-1] for spec in mounts
+    }
+    assert mounted_subdirs <= {p.name for p in root.iterdir()}
+
+
+def test_triad_collects_claude_driver_tokens(tmp_path: Path):
+    # The claude driver (fable) ledger under projects/ is the headline token
+    # count for a triad cell.
+    cook = tmp_path / "cook"
+    metrics.prepare_usage_dir(cook, "participant", "lead", "triad")
+    path = (cook / "work" / "lead" / "usage" / "triad"
+            / "projects" / "-work" / "s.jsonl")
+    _write_jsonl(path, [
+        {"message": {"model": "claude-fable-5",
+                     "usage": {"input_tokens": 200, "output_tokens": 40}}},
+    ])
+    usage = metrics.collect_usage(cook, "participant", "lead", "triad")
+    assert usage is not None
+    assert usage["total_tokens"] == 240
+    assert "claude-fable-5" in usage["models"]
