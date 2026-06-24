@@ -334,10 +334,37 @@ def _snapshot_creds_or_die(cook_dir: Path, flavors: list[str]) -> int | None:
     return None
 
 
+def _live_auth_or_die(cook_dir: Path, flavors: list[str], *,
+                      skip: bool, ttl: int) -> int | None:
+    """Probe that each flavor's subscription session is actually live (not just
+    that a creds file exists) before we spin up containers. Returns a non-None
+    exit code to abort the cook, or None to proceed.
+
+    Fail-closed: a dead token here would otherwise waste the whole timeout in a
+    container stuck at an interactive re-login (the grok-timeout failure mode).
+    """
+    if skip or os.environ.get("MULTICOOKER_SKIP_AUTH_CHECK"):
+        print("[auth] live auth-check skipped "
+              "(--skip-auth-check / MULTICOOKER_SKIP_AUTH_CHECK).", flush=True)
+        return None
+    from . import live_auth
+    ok, results = live_auth.gate(flavors, ttl=ttl)
+    if ok:
+        return None
+    print("\n[cook] cannot start: a subscription session is not live.",
+          file=sys.stderr)
+    print(live_auth.remediation(results), file=sys.stderr)
+    print("\nFix the flavor(s) above on the host, then re-run "
+          "(or pass --skip-auth-check to bypass this probe).", file=sys.stderr)
+    return 2
+
+
 def cook(name: str, root: Path,
          participants_override: list[str] | None = None,
          profile_override: str | None = None,
-         namespace: str | None = None) -> int:
+         namespace: str | None = None,
+         skip_auth_check: bool = False,
+         auth_ttl: int = 6 * 60 * 60) -> int:
     cook_dir = root / name if not Path(name).is_absolute() else Path(name)
     if not cook_dir.exists():
         print(f"error: cook folder {cook_dir} does not exist; "
@@ -399,8 +426,16 @@ def cook(name: str, root: Path,
     prompt_text = PROMPT_TEMPLATE + "\n\n---\n\n# BRIEF.md\n\n" + brief_text
 
     print(f"[cook] project={project} flavors={flavors_needed}", flush=True)
-    print("[cook] snapshotting creds...", flush=True)
     state.update_status(cook_dir, state=state.PREFLIGHTING)
+    rc = _live_auth_or_die(cook_dir, flavors_needed,
+                           skip=skip_auth_check, ttl=auth_ttl)
+    if rc is not None:
+        state.finalize(cook_dir, state.FAILED)
+        state.append_event(cook_dir, "cook.failed", phase="cook",
+                           payload={"reason": "live auth check failed"})
+        return rc
+
+    print("[cook] snapshotting creds...", flush=True)
     rc = _snapshot_creds_or_die(cook_dir, flavors_needed)
     if rc is not None:
         state.finalize(cook_dir, state.FAILED)

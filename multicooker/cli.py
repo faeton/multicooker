@@ -84,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     pd.add_argument("--security", action="store_true",
                     help="Also verify Docker's default seccomp blocks socket(AF_ALG) "
                          "(CVE-2026-31431) by running a throwaway probe container")
+    pd.add_argument("--live-auth", action="store_true",
+                    help="Also live-probe each flavor's subscription session "
+                         "(runs the host CLI), catching dead tokens that the "
+                         "creds-present check can't. Ignores the 6h TTL cache.")
     pd.add_argument("--profile", choices=["auto", "large", "medium", "small"],
                     default=None,
                     help="Profile to use when planning capacity (default: auto-detect)")
@@ -139,6 +143,12 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--profile", choices=profile_choices, default=None,
                     help=profile_help)
     pc.add_argument("--namespace", default=None, help=ns_help)
+    pc.add_argument("--skip-auth-check", action="store_true",
+                    help="Skip the live subscription-auth probe before cooking "
+                         "(also via MULTICOOKER_SKIP_AUTH_CHECK=1). The probe "
+                         "catches dead tokens that pass the file-presence check.")
+    pc.add_argument("--auth-ttl", type=int, default=6 * 60 * 60, metavar="SECONDS",
+                    help="Re-use a passing auth probe for this long (default 21600 = 6h).")
 
     # judge
     pj = sub.add_parser("judge", help="Score all participant outputs with LLM judges")
@@ -348,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
             strict=args.strict,
             capacity=args.capacity,
             security=args.security,
+            live_auth=args.live_auth,
             profile_override=args.profile,
             concurrent_cooks=args.concurrent_cooks,
             reserve_mib=args.reserve_mib,
@@ -380,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
             participants_override=_csv(args.participants),
             profile_override=args.profile,
             namespace=args.namespace,
+            skip_auth_check=args.skip_auth_check,
+            auth_ttl=args.auth_ttl,
         )
     if args.cmd == "judge":
         return judge_cook(

@@ -4,7 +4,9 @@ Verifies, before you commit to a long cook, that:
   - docker is installed and the daemon is reachable;
   - `docker compose` v2 is available;
   - subscription creds exist for each requested flavor (claude/codex/agy)
-    in the format the snapshot code expects.
+    in the format the snapshot code expects;
+  - (with --live-auth) each flavor's subscription session is actually live,
+    by running the host CLI — catches dead tokens the presence check misses.
 
 Exits 0 if everything checks out, 1 otherwise. Prints one line per check,
 and a concrete remediation for each failure.
@@ -259,6 +261,7 @@ def doctor(name: str | None, root: Path,
            strict: bool = False,
            capacity: bool = False,
            security: bool = False,
+           live_auth: bool = False,
            profile_override: str | None = None,
            concurrent_cooks: int = 1,
            reserve_mib: int = 2048) -> int:
@@ -335,6 +338,17 @@ def doctor(name: str | None, root: Path,
         ok, msg = _check_flavor(flavor)
         marker = "OK " if ok else "FAIL"
         print(f"  [{marker}] {flavor} creds: {msg}")
+        if not ok:
+            failed += 1
+
+    if live_auth:
+        # Live session probe: actually run each CLI and grep for auth-failure
+        # markers. Catches dead refresh tokens that pass the creds-present check
+        # above. Ignores the TTL cache (force) — an explicit doctor run should
+        # always probe. SKIP (CLI not installed here) is not a failure.
+        from . import live_auth as _la
+        print()
+        ok, results = _la.gate(flavors, force=True)
         if not ok:
             failed += 1
 
