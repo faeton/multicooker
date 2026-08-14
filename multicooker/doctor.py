@@ -107,6 +107,76 @@ def _check_base_image(flavor: str) -> tuple[bool, str]:
     )
 
 
+# A base image older than this is suspect: the CLIs inside ship roughly
+# weekly, and nothing refreshes an image on their account — ensure_built
+# rebuilds only when *our* base Dockerfile changed, never because upstream
+# moved. Not a hard limit — just where "cache" stops being a fair description
+# and "stale dependency" starts.
+_IMAGE_STALE_DAYS = 30
+
+
+def _check_images(flavor: str) -> tuple[str, str]:
+    """Compare the CLIs baked into mc-base-<flavor> against the host's.
+
+    Drift here is invisible everywhere else: the in-image CLI resolves a
+    cell's default model and bounds which `model:` ids are legal, so an old
+    image silently downgrades cooks (docs/pitfalls.md #14). Returns
+    (level, message) with level in {"OK ", "WARN"}. Never fails a run —
+    an old image still works, it just isn't what you think you're running.
+    """
+    if not (base_images.template_dir(flavor) / "Dockerfile").exists():
+        return "OK ", "no base template (nothing to version-check)"
+    if not base_images.is_built(flavor):
+        return "WARN", (f"{base_images.image_tag(flavor)} not built — "
+                        f"run `multicooker build-base {flavor}`")
+
+    stale_reasons: list[str] = []
+    # An image with no recipe stamp predates the drift fix, so ensure_built
+    # can't tell whether it matches the current base Dockerfile and won't
+    # rebuild it. Say so here, otherwise the fix stays inert on exactly the
+    # installs that need it most.
+    if base_images.image_recipe_sha(flavor) != base_images.dockerfile_sha(flavor):
+        stale_reasons.append(
+            "image was not built from the current base Dockerfile (or predates "
+            "recipe stamping)")
+
+    age = base_images.age_days(flavor)
+    age_txt = f"built {age:.0f}d ago" if age is not None else "build date unknown"
+    if age is not None and age > _IMAGE_STALE_DAYS:
+        stale_reasons.append(f"image is {age:.0f} days old")
+
+    parts: list[str] = []
+    for binary, image_version in base_images.cli_versions(flavor).items():
+        host_version = base_images.host_cli_version(binary)
+        if image_version.startswith("error:"):
+            parts.append(f"{binary} {image_version}")
+            stale_reasons.append(f"{binary} version probe failed")
+            continue
+        # Most banners already lead with the CLI's own name ("codex-cli
+        # 0.147.0", "grok 1.0.3 (…)"); don't print it twice.
+        shown = (image_version if image_version.lower().startswith(binary.lower())
+                 else f"{binary} {image_version}")
+        if host_version is None:
+            # Perfectly normal — the host need not have every CLI installed.
+            parts.append(f"{shown} (host: not installed)")
+            continue
+        img = base_images.parse_version(image_version)
+        hst = base_images.parse_version(host_version)
+        if img is not None and hst is not None and img < hst:
+            parts.append(f"{shown} < host {host_version}")
+            stale_reasons.append(f"{binary} is behind the host CLI")
+        else:
+            parts.append(shown)
+
+    msg = f"{age_txt}; " + ", ".join(parts)
+    if stale_reasons:
+        return "WARN", (f"{msg} — {'; '.join(stale_reasons)}. "
+                        f"Cells run the *image* CLI, so its default model and "
+                        f"legal `model:` ids may not match your host. "
+                        f"`multicooker build-base --force {flavor}` to refresh.")
+    return "OK ", msg
+
+
 def _check_flavor(flavor: str) -> tuple[bool, str]:
     """Dry-run the snapshot for one flavor into a tempdir; report cleanly."""
     with tempfile.TemporaryDirectory(prefix="mc-doctor-") as td:
@@ -262,6 +332,7 @@ def doctor(name: str | None, root: Path,
            capacity: bool = False,
            security: bool = False,
            live_auth: bool = False,
+           images: bool = False,
            profile_override: str | None = None,
            concurrent_cooks: int = 1,
            reserve_mib: int = 2048) -> int:
@@ -291,7 +362,10 @@ def doctor(name: str | None, root: Path,
     elif participants_override:
         flavors = sorted(set(participants_override))
     else:
-        flavors = ["claude", "codex", "agy"]
+        # All four subscription flavors. grok used to be missing here, which
+        # meant a bare `doctor` silently skipped it even though `new
+        # --participants claude,codex,agy,grok` is the documented default set.
+        flavors = ["claude", "codex", "agy", "grok"]
 
     failed = 0
     warned = 0
@@ -340,6 +414,16 @@ def doctor(name: str | None, root: Path,
         print(f"  [{marker}] {flavor} creds: {msg}")
         if not ok:
             failed += 1
+
+        # Image freshness (--images): one `docker run` per flavor, so it's
+        # opt-in like --security. Always advisory; --strict promotes it.
+        if images:
+            level, msg = _check_images(flavor)
+            print(f"  [{level}] {flavor} image cli: {msg}")
+            if level.strip() == "WARN":
+                warned += 1
+                if strict:
+                    failed += 1
 
     if live_auth:
         # Live session probe: actually run each CLI and grep for auth-failure

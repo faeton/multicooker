@@ -23,6 +23,13 @@ ENV AGY_CLI_DISABLE_AUTO_UPDATE=1
 
 # Install the agy binary into ~/.local/bin (no root needed). The script also
 # configures shell profiles; harmless during build.
+#
+# NOT pinnable, unlike grok's GROK_VERSION: this installer takes only
+# -d/--dir and -h, resolves "latest" from a manifest, and rejects any other
+# argument. So the version here is decided by whenever the image was last
+# built — check it with `multicooker doctor --images`, and re-check
+# `multicooker models agy` after a rebuild, since the model list and the id
+# format (label vs id) have changed across agy releases.
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
 
 WORKDIR /work

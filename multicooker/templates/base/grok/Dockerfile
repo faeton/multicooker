@@ -5,10 +5,14 @@
 # and put ~/.grok/bin on PATH ourselves.
 #
 # Pinned to GROK_VERSION for reproducibility; bump after smoke-testing a new
-# release. Override at build time: --build-arg GROK_VERSION=0.1.230
+# release. Override at build time: --build-arg GROK_VERSION=1.0.4
+#
+# The pin decides which models the cell can use: `grok models` is answered by
+# the CLI+account pair, so an old pin can offer a different (usually older)
+# list than the host. Verify after bumping — see docs/pitfalls.md #13.
 FROM node:22-slim
 
-ARG GROK_VERSION=0.1.220
+ARG GROK_VERSION=1.0.3
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \

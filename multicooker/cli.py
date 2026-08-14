@@ -16,6 +16,7 @@ from .clean import clean
 from .refine import refine
 from .rejudge import rejudge
 from .doctor import doctor
+from . import models_cmd
 from .diff_rounds import diff_rounds
 from .status_cmd import status_cmd
 from .cancel_cmd import cancel_cmd
@@ -88,6 +89,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="Also live-probe each flavor's subscription session "
                          "(runs the host CLI), catching dead tokens that the "
                          "creds-present check can't. Ignores the 6h TTL cache.")
+    pd.add_argument("--images", action="store_true",
+                    help="Also compare the CLI baked into each mc-base-<flavor> "
+                         "image against the host CLI, and report image age. "
+                         "Cells run the image CLI, so drift there silently "
+                         "changes default models and legal `model:` ids.")
     pd.add_argument("--profile", choices=["auto", "large", "medium", "small"],
                     default=None,
                     help="Profile to use when planning capacity (default: auto-detect)")
@@ -102,6 +108,13 @@ def main(argv: list[str] | None = None) -> int:
                               "(node:22-slim + npm i -g <cli>)")
     pbb.add_argument("flavors", nargs="*",
                      help="Flavors to build (default: all under templates/base/)")
+    # models
+    pm = sub.add_parser("models",
+                        help="List the models each mc-base-<flavor> image "
+                             "accepts (asks the container, not the host)")
+    pm.add_argument("flavors", nargs="*",
+                    help="Flavors to probe (default: all under templates/base/)")
+
     pbb.add_argument("--force", action="store_true",
                      help="Rebuild even if the image already exists")
 
@@ -359,10 +372,13 @@ def main(argv: list[str] | None = None) -> int:
             capacity=args.capacity,
             security=args.security,
             live_auth=args.live_auth,
+            images=args.images,
             profile_override=args.profile,
             concurrent_cooks=args.concurrent_cooks,
             reserve_mib=args.reserve_mib,
         )
+    if args.cmd == "models":
+        return models_cmd.models(args.flavors or None)
     if args.cmd == "build-base":
         flavors = args.flavors or sorted(
             d.name for d in base_images.TEMPLATE_DIR.iterdir()

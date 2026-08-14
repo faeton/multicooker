@@ -10,7 +10,7 @@
 # version matches templates/base/grok/Dockerfile — bump in lockstep.
 FROM node:22-slim
 
-ARG GROK_VERSION=0.1.220
+ARG GROK_VERSION=1.0.3
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
