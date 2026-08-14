@@ -295,6 +295,18 @@ them, fix it in docker-mode.
   ~1 sec instead of 2-3 min. `multicooker build-base` builds them
   manually; cook / refine / judge call `base_images.ensure_built()`
   themselves, so it's transparent to the user.
+- That transparency has a cost: `ensure_built` only builds what's
+  *missing*, so an image, once created, is never refreshed by a
+  normal run. It does rebuild when the base Dockerfile itself
+  changed (each image is stamped with its recipe's sha256), but it
+  will not chase upstream — an unpinned `npm i -g` keeps serving
+  whatever version it installed months ago. Since the CLI inside
+  the image chooses each cell's default model and decides which
+  `model:` ids are legal, that drift silently changes what a cook
+  runs. `multicooker doctor --images` reports it,
+  `multicooker models <flavor>` shows what the image accepts, and
+  `multicooker build-base --force` refreshes. Details and the
+  failure modes: [`docs/pitfalls.md`](docs/pitfalls.md) #14.
 
 Threat model and what exactly the container protects: see
 [`docs/security.md`](docs/security.md).

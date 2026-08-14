@@ -44,7 +44,22 @@ multicooker new <name> --participants <list>   # → cooks/<YYMMDD-name>/
 `<list>` is comma-separated. Either `flavor` shorthand
 (`claude,codex,agy,grok` → participants named after their
 flavor) or explicit (`alice=claude,bob=claude,codex,agy`).
-Per-participant model selection goes into `brief.yaml` (see below).
+
+A **model alias** can stand wherever a flavor can, which is how you put
+specific models head-to-head without hand-editing `brief.yaml`:
+
+```bash
+multicooker new modelcmp --participants fable,opus,sonnet,codex,grok
+```
+
+`fable` / `opus` / `sonnet` / `haiku` → flavor `claude` pinned to
+`claude-fable-5` / `claude-opus-5` / `claude-sonnet-5` /
+`claude-haiku-4-5`. Rename with `arm-a=opus`; use any other id with
+`x=claude:claude-opus-4-8`. Bare flavors still mean "CLI default".
+Aliases live in `new_cook.MODEL_ALIASES`. Judges for such a cook must
+be a *different* flavor from the arms (see anti-self-judge below), and
+all same-flavor arms share one subscription — expect rate-limit
+pressure and prefer `resume` over `cancel`.
 
 Then fill in four pieces inside the new cook.
 
@@ -77,7 +92,7 @@ judge_timeout_s: 300
 participants:
   - { name: claude, flavor: claude }
   - { name: codex,  flavor: codex }
-  - { name: agy, flavor: agy, model: "Gemini 3.1 Pro (High)" }   # model is optional; see `agy models`
+  - { name: agy, flavor: agy, model: "Gemini 3.1 Pro (High)" }   # see `multicooker models agy`
 
 judges:
   - { name: judge-claude, flavor: claude }   # see anti-self-judge below
@@ -90,6 +105,15 @@ rubric:
     - { id: quality,      weight: 30 }       # don't have to sum to 100
     - { id: completeness, weight: 30 }
 ```
+
+**Pin `model:` whenever the cook is a comparison.** Omitting it doesn't
+mean "latest" — each CLI resolves its own default at run time, and the
+CLI that decides is the one inside `mc-base-<flavor>`, which is built
+once and never auto-refreshed. Valid ids come from
+`multicooker models <flavor>` (asks the container; the host CLI is a
+different version and can offer a different list). `multicooker doctor
+--images` flags images that have fallen behind. See `docs/pitfalls.md`
+#13–#14.
 
 ### `JUDGE_BRIEF.md` — how judges score
 

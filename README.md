@@ -318,14 +318,118 @@ Per-participant model selection lives in `brief.yaml`:
 
 ```yaml
 participants:
-  - { name: claude-sonnet, flavor: claude, model: claude-sonnet-4-6 }
-  - { name: claude-opus,   flavor: claude, model: claude-opus-4-7 }
+  - { name: claude-sonnet, flavor: claude, model: claude-sonnet-5 }
+  - { name: claude-opus,   flavor: claude, model: claude-opus-5 }
   - { name: codex }
 ```
 
 Useful for, e.g., pitting `sonnet` against `opus` on the same task
 — two horses of the same flavor under different names, with
 different models.
+
+### Model aliases: a model is a participant
+
+You don't have to hand-edit `brief.yaml` for that. A model alias can
+stand wherever a flavor can, in `new`, `add-participant`, and `chef`:
+
+```bash
+multicooker new modelcmp --participants fable,opus,sonnet,codex,grok
+multicooker add-participant modelcmp haiku
+multicooker chef modelcmp --chef fable
+```
+
+| spec | expands to |
+|---|---|
+| `fable` | `{ name: fable, flavor: claude, model: claude-fable-5 }` |
+| `opus` | `{ name: opus, flavor: claude, model: claude-opus-5 }` |
+| `sonnet` | `{ name: sonnet, flavor: claude, model: claude-sonnet-5 }` |
+| `haiku` | `{ name: haiku, flavor: claude, model: claude-haiku-4-5 }` |
+| `arm-a=opus` | same, renamed to `arm-a` |
+| `x=claude:claude-opus-4-8` | any id an alias doesn't cover |
+
+Bare flavors are untouched — `claude` still means "claude flavor, CLI
+default". Aliases live in `new_cook.MODEL_ALIASES`; the `FLAVOR:MODEL`
+form is passed through verbatim, so check it against `multicooker
+models <flavor>` first.
+
+Two things to know before reading a model bake-off's leaderboard:
+
+- **Judges must not be the participants' flavor.** With three claude
+  arms, a claude judge is a self-judge; under
+  `judging.policy: require_distinct_flavor` its scores are dropped and
+  those arms can end up scored by fewer judges than the rest. `doctor` /
+  `cook` now warn when coverage comes out uneven. The three claude arms
+  are always mutually symmetric (same flavor), so a head-to-head between
+  *them* is sound even when a codex or grok reference arm sits at a
+  different judge count.
+- **Same-flavor arms share one subscription.** Three claude cells run in
+  parallel against a single Claude account; heavy briefs can hit
+  rate limits. Raise `timeout_s`, and on a limit failure use
+  `multicooker resume <cook>` once the window resets rather than
+  cancelling the cook.
+
+### Valid `model:` values are per-CLI, not provider API ids
+
+The `model:` string is forwarded verbatim to the participant CLI
+(`MULTICOOKER_MODEL` → `claude --model`, `codex -c model=`,
+`agy --model`, `grok -m`). **It must be a model id that CLI accepts**,
+which is often *not* the provider's public API id — and the CLI that
+matters is the one **inside the base image**, not the one on your host.
+Ask the container, never the host:
+
+```bash
+multicooker models grok        # runs `grok models` inside mc-base-grok
+multicooker models             # every flavor with a base template
+```
+
+Rules of thumb per flavor:
+
+- **claude** — Anthropic ids or aliases (`claude-opus-5`, `opus`,
+  `sonnet`). An older in-image CLI won't know newer ids.
+- **agy** — `agy models`. Older builds print labels only
+  (`"Gemini 3.1 Pro (High)"`); newer ones print `id<TAB>label`. Use what
+  *that* image prints.
+- **grok** — `grok models`. Ids are the grok CLI's own aliases and change
+  across CLI releases (`grok-build`/`grok-build-latest` on 0.1.x;
+  `grok-4.5`/`grok-4.6` on 1.0.x), **not** provider API ids. A rejected id
+  fails fast: `Invalid params: "unknown model id"`, cell exits 1.
+- **codex** — the host's `~/.codex/config.toml` is **not** mounted (only
+  `auth.json` is), so a cell ignores your host `model =` setting entirely.
+
+If a cell dies in a few seconds with an exit 1, check its
+`logs/<name>/<flavor>.stdout.log` for an "unknown model id" line before
+assuming an auth problem. Fix the `model:` in `brief.yaml` and re-run just
+that cell with `multicooker resume <cook>` (re-runs only non-succeeded
+cells) — no need to cancel the whole cook.
+
+### Omitting `model:` is not "the latest model"
+
+With no `model:`, each CLI picks its own default — resolved by the
+**in-image** CLI against your subscription, at run time. That default is
+invisible in `brief.yaml`, differs from your host, and drifts as the
+provider moves its default. Base images are built once and never
+auto-rebuilt (`ensure_built` skips anything already present), so an
+untended install keeps running last quarter's default indefinitely:
+
+```bash
+multicooker doctor --images        # in-image CLI vs host CLI, + image age
+multicooker build-base --force     # rebuild them all
+```
+
+Pin `model:` explicitly on anything you intend to compare, publish, or
+reproduce. Whatever actually ran is recorded after the fact in
+`cooks/<task>/summary.json` (`usage_totals.models`) — check it before
+trusting a leaderboard that compared "the defaults".
+
+Two gaps in that after-the-fact record, so don't treat it as complete:
+
+- **grok cells report nothing.** There's no usage-ledger mount or parser
+  for grok (`_usage_volumes` returns `[]`), so a grok participant never
+  contributes a model name. Absence there means "not collected", not
+  "didn't run".
+- **`triad` reports only the lead.** `MULTICOOKER_MODEL` reaches the
+  claude lead; the in-cell codex and grok reviewers always run their own
+  defaults, and `model:` on a triad participant does not change them.
 
 ## Isolation and security (short version)
 

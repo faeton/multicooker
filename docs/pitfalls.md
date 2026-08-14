@@ -145,3 +145,67 @@ basename collides with that ignore list (e.g. `required: build/index.html`)
 can pass validation yet vanish from the submission the judge scores.
 **Rule:** keep required outputs plain top-level files like `RESULT.md` /
 `PROPOSAL.md`; don't point them at build-artifact directories.
+
+## #13. `model:` must be a CLI alias, not a provider API id
+
+`brief.yaml`'s `model:` is forwarded verbatim to the cell's CLI
+(`MULTICOOKER_MODEL` → `claude --model` / `codex -c model=` /
+`agy --model` / `grok -m`). Several CLIs accept only their **own** model
+aliases, not the provider's public API id. The sharp edge is grok: the
+grok **Build** CLI takes `grok-build` and `grok-composer-2.5-fast`
+(see `grok models`), and **rejects** `grok-4` / `grok-3` / other API ids:
+
+```
+Couldn't set model 'grok-4': Invalid params: "unknown model id".
+```
+
+The cell then exits 1 in ~8s — easy to misread as an auth/login failure.
+Check `logs/<name>/<flavor>.stdout.log` for "unknown model id" before
+chasing creds. **Recovery:** fix `model:` and `multicooker resume <cook>`
+— it re-runs only the non-succeeded cells, so one bad model id doesn't
+cost you the cells that already finished. (Don't `cancel` the whole cook
+for a single failed cell.)
+
+**Ask the container, not the host.** The valid list is decided by the
+CLI *version* as much as by the account, and the host CLI auto-updates
+while the base image does not (see #14). Measured on one machine the same
+day: host `grok` 1.0.3 offered `grok-4.6`/`grok-4.5`; the image's pinned
+`grok` 0.1.220 offered `grok-build`/`grok-build-latest`/`grok-4.6`/
+`grok-4.5`. Use `multicooker models <flavor>`, which runs `<cli> models`
+inside the base image with a cred snapshot mounted.
+
+## #14. Base images are built once and never refreshed
+
+`base_images.ensure_built()` builds `mc-base-<flavor>` only when the tag
+is *absent*; `cook`/`judge`/`refine` never rebuild an image that exists.
+The claude/codex/triad Dockerfiles also `npm install -g` **unpinned**, so
+each image freezes at whatever version npm served on build day. Two
+months of drift produced, on one machine: image claude 2.1.150 vs host
+2.1.227, image codex 0.133.0 vs host 0.147.0, image agy 1.0.6 vs host
+1.1.13.
+
+Three ways this bites, in increasing order of nastiness:
+
+1. **Silent model downgrade.** A cell with no `model:` runs the *image*
+   CLI's default, not the host's. Probed on the drifted images: claude
+   cells resolved `claude-opus-4-7` while the host CLI resolved Opus 5.
+   Nothing in `brief.yaml` or the run output says so — only
+   `summary.json`'s `usage_totals.models`, after the fact, and even that
+   is partial: grok cells have no usage-ledger mount or parser at all
+   (`_usage_volumes` returns `[]` for grok), and a `triad` cell reports
+   only its claude lead — `MULTICOOKER_MODEL` never reaches the in-cell
+   codex and grok reviewers, which always run their own defaults.
+2. **Current models become unpinnable.** `model: gpt-5.6-sol` exits 1 on
+   codex 0.133.0; the id simply doesn't exist for that client.
+3. **The client stops understanding the server.** codex 0.133.0 can no
+   longer parse the model catalogue at all —
+   `failed to refresh available models: unknown variant "max", expected
+   one of none, minimal, low, medium, high, xhigh` — because the API
+   grew a reasoning level the old enum lacks. It degrades to a baked-in
+   list instead of failing loudly.
+
+**Rule:** treat base images as a dependency with a version, not as a
+cache. `multicooker doctor --images` compares in-image CLI versions
+against the host and prints image age; `multicooker build-base --force`
+refreshes them. Re-check `multicooker models <flavor>` after any rebuild
+— a bump can change which `model:` values are legal, in both directions.
