@@ -28,7 +28,7 @@ from .cook import (
     _snapshot_creds_or_die,
     _write_trace,
 )
-from .new_cook import parse_participant
+from .new_cook import parse_actor
 from .runner_common import RunResult, copytree_clean
 
 
@@ -259,7 +259,10 @@ def chef(
         return rc
 
     try:
-        chef_name, flavor = parse_participant(chef_spec)
+        chef_name, flavor, alias_model = parse_actor(chef_spec)
+        # An explicit --model wins; otherwise a model alias in the spec
+        # (`--chef fable`) supplies one.
+        model = model or alias_model
     except ValueError as e:
         print(f"error: {e}", flush=True)
         return 2

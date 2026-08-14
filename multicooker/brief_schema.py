@@ -318,7 +318,53 @@ def validate_warnings(cfg: Any) -> list[str]:
                 f"participant. Anonymization mitigates self-bias, but for full "
                 f"anti-self-judging add at least one judge of a different flavor."
             )
+        warnings.extend(_judge_coverage_warnings(cfg, participants, judges))
     return warnings
+
+
+def _judge_coverage_warnings(cfg: Any, participants: list, judges: list) -> list[str]:
+    """Under require_distinct_flavor, who ends up scored by how many judges?
+
+    Dropping same-flavor scores is what makes blind judging real, but it also
+    silently thins coverage unevenly: in a lineup like fable/opus/sonnet +
+    codex + grok judged by codex + agy, the claude arms get two scores each
+    and the codex arm gets one. That's a real comparability problem — and it
+    is invisible until you read the leaderboard and wonder why one row is
+    noisier — so say it up front.
+    """
+    from .judging_policy import REQUIRE_DISTINCT, judging_policy
+
+    if judging_policy(cfg) != REQUIRE_DISTINCT:
+        return []
+
+    counts: dict[int, list[str]] = {}
+    for p in participants:
+        if not isinstance(p, dict):
+            continue
+        p_flavor = p.get("flavor", p.get("name"))
+        scorers = sum(1 for j in judges if isinstance(j, dict)
+                      and j.get("flavor", j.get("name")) != p_flavor)
+        counts.setdefault(scorers, []).append(str(p.get("name")))
+
+    out: list[str] = []
+    if 0 in counts:
+        out.append(
+            f"under require_distinct_flavor, participant(s) {sorted(counts[0])} "
+            f"are scored by NO judge — every judge shares their flavor. Add a "
+            f"judge of a different flavor or they'll be missing from the "
+            f"leaderboard."
+        )
+    scored = {n: names for n, names in counts.items() if n > 0}
+    if len(scored) > 1:
+        detail = "; ".join(f"{n} judge(s): {sorted(names)}"
+                           for n, names in sorted(scored.items()))
+        out.append(
+            f"under require_distinct_flavor, judge coverage is uneven — "
+            f"{detail}. Scores aggregated over different numbers of judges "
+            f"are not directly comparable; add judges of other flavors for "
+            f"symmetric coverage."
+        )
+    return out
 
 
 def validate_or_die(cfg: Any, source: str = "brief.yaml") -> int | None:

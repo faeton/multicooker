@@ -26,7 +26,7 @@ import yaml
 from . import base_images, compose_render, compose_runner, metrics, state
 from .chef import _pick_default_base, _resolve_source_root
 from .cook import _grant_container_write, _print_usage_summary, _snapshot_creds_or_die
-from .new_cook import parse_participant
+from .new_cook import parse_actor
 
 
 REVIEWER_PROMPT_TEMPLATE = """\
@@ -102,8 +102,11 @@ def _reviewer_specs(reviewers: list[str] | None, cfg: dict) -> list[dict]:
     if reviewers:
         specs = []
         for spec in reviewers:
-            rname, flavor = parse_participant(spec)
-            specs.append({"name": rname, "flavor": flavor})
+            rname, flavor, model = parse_actor(spec)
+            entry = {"name": rname, "flavor": flavor}
+            if model:
+                entry["model"] = model
+            specs.append(entry)
         return specs
     consult_cfg = cfg.get("consult") or {}
     configured = consult_cfg.get("reviewers")
@@ -111,8 +114,11 @@ def _reviewer_specs(reviewers: list[str] | None, cfg: dict) -> list[dict]:
         out = []
         for r in configured:
             if isinstance(r, str):
-                rname, flavor = parse_participant(r)
-                out.append({"name": rname, "flavor": flavor})
+                rname, flavor, model = parse_actor(r)
+                entry = {"name": rname, "flavor": flavor}
+                if model:
+                    entry["model"] = model
+                out.append(entry)
             elif isinstance(r, dict) and r.get("name"):
                 # Carry through per-reviewer overrides (model/timeout_s/resources)
                 # so _run_reviewer and _reviewer_service honor them.

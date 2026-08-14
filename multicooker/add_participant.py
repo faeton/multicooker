@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from .new_cook import parse_participant, _flavor_template_exists
+from .new_cook import parse_actor, _flavor_template_exists
 
 
 def add_participant(name: str, root: Path, spec: str) -> int:
@@ -30,7 +30,7 @@ def add_participant(name: str, root: Path, spec: str) -> int:
         print(f"error: {brief_yaml} missing", flush=True)
         return 2
     try:
-        new_name, new_flavor = parse_participant(spec)
+        new_name, new_flavor, new_model = parse_actor(spec)
     except ValueError as e:
         print(f"error: {e}", flush=True)
         return 2
@@ -46,12 +46,16 @@ def add_participant(name: str, root: Path, spec: str) -> int:
               f"(templates/cook/participants/{new_flavor}/Dockerfile). "
               f"Add it before running cook.", flush=True)
 
-    existing.append({"name": new_name, "flavor": new_flavor})
+    entry = {"name": new_name, "flavor": new_flavor}
+    if new_model:
+        entry["model"] = new_model
+    existing.append(entry)
     cfg["participants"] = existing
     brief_yaml.write_text(yaml.safe_dump(cfg, sort_keys=False))
 
     (cook_dir / "work" / new_name).mkdir(parents=True, exist_ok=True)
 
-    print(f"added participant: {new_name} (flavor: {new_flavor}) → {brief_yaml}")
+    shown = f"flavor: {new_flavor}" + (f", model: {new_model}" if new_model else "")
+    print(f"added participant: {new_name} ({shown}) → {brief_yaml}")
     print(f"next: multicooker doctor {name} && multicooker cook {name}")
     return 0
