@@ -162,7 +162,13 @@ def _check_images(flavor: str) -> tuple[str, str]:
             continue
         img = base_images.parse_version(image_version)
         hst = base_images.parse_version(host_version)
-        if img is not None and hst is not None and img < hst:
+        if img is None:
+            # The probe returned something, but nothing version-shaped. Don't
+            # let that pass as healthy — an unreadable version is exactly the
+            # case where we can't tell whether the image is current.
+            parts.append(f"{shown} (unreadable version)")
+            stale_reasons.append(f"{binary} version could not be parsed")
+        elif hst is not None and img < hst:
             parts.append(f"{shown} < host {host_version}")
             stale_reasons.append(f"{binary} is behind the host CLI")
         else:

@@ -36,11 +36,19 @@ def parse_actor(spec: str) -> tuple[str, str, str | None]:
 
     Grammar, in order of precedence:
 
-      claude                  → ("claude", "claude", None)      bare flavor
-      opus                    → ("opus", "claude", "claude-opus-5")   alias
-      claude-a=claude         → ("claude-a", "claude", None)
-      a=opus                  → ("a", "claude", "claude-opus-5")
+      claude                   → ("claude", "claude", None)     real flavor
+      opus                     → ("opus", "claude", "claude-opus-5")  alias
+      claude-a=claude          → ("claude-a", "claude", None)
+      a=opus                   → ("a", "claude", "claude-opus-5")
       a=claude:claude-opus-4-8 → ("a", "claude", "claude-opus-4-8")
+      claude:claude-opus-4-8   → ("claude", "claude", "claude-opus-4-8")
+
+    An existing flavor template always wins, so adding
+    `participants/opus/` makes `opus` mean that flavor again and a flavor
+    whose name contains a colon keeps parsing as a flavor. In the bare
+    `FLAVOR:MODEL` form the name comes from the flavor, not the whole
+    spec — otherwise the participant (and its `work/` dir) would be named
+    `claude:claude-opus-4-8`.
 
     The `FLAVOR:MODEL` form is the escape hatch for any id an alias doesn't
     cover — it's passed through verbatim, so check it against

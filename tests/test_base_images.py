@@ -266,6 +266,15 @@ def test_check_images_warns_when_image_missing(monkeypatch):
     assert "build-base" in msg
 
 
+def test_check_images_warns_on_unreadable_version(monkeypatch):
+    # A probe that returns something non-version-shaped must not pass as
+    # healthy — that's the case where we can't tell if the image is current.
+    _patch_doctor_image(monkeypatch, image_v="?", host_v="2.1.227 (Claude Code)")
+    level, msg = doc._check_images("claude")
+    assert level.strip() == "WARN"
+    assert "could not be parsed" in msg
+
+
 def test_check_images_surfaces_probe_failure(monkeypatch):
     _patch_doctor_image(monkeypatch, image_v="error: probe timed out",
                         host_v="2.1.227 (Claude Code)")
