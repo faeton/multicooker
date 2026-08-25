@@ -238,6 +238,19 @@ build (no test run, no iteration, no self-correction) and again in the
 scoring (`verification` 1.0, and an honesty penalty for an honest
 report).
 
+Rerunning the same brief against the fixed image (cook
+`260825-hitreg-agy-rerun`, same rubric, same three non-agy judges) put a
+number on it: **30.6 → 52.5**, with all three judges moving in the same
+direction (+18.2, +23.8, +24.0). Where the gain landed is the useful
+part. Over half of it is `timing-contract` (1.67 → 4.00 mean), not
+`verification` (1.00 → 2.33) — a runtime does not merely let a cell
+*document* its work, it lets the cell notice that its clock is wrong and
+fix it. `core-functionality` did not move at all (2.00 both rounds).
+
+So size the effect honestly in both directions: the missing runtime was
+worth ~22 points and was denying that flavor a fair hearing in every cook
+it had ever run, and it still was not the whole gap.
+
 Two things make this hard to notice:
 
 - It looks like model quality. A flavor that keeps placing last for
