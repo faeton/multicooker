@@ -281,3 +281,27 @@ def test_check_images_surfaces_probe_failure(monkeypatch):
     level, msg = doc._check_images("claude")
     assert level.strip() == "WARN"
     assert "probe failed" in msg
+
+
+# --- shipped recipes -------------------------------------------------------
+
+def test_every_flavor_base_ships_a_node_runtime():
+    """A cell has to be able to run what it writes.
+
+    Participants and judges are routinely asked to `npm install`, build and run
+    a suite inside the container. agy regressed here: its CLI is a standalone
+    binary rather than an npm package, so the recipe sat on `debian:12-slim`
+    and the cell had no `node`/`npm` at all — it could not execute one line it
+    wrote, and the judge scoring it fell back to grading the README
+    (cook 260825-hitreg, 2026-08-25).
+    """
+    for flavor in bi.FLAVOR_BINS:
+        dockerfile = bi.TEMPLATE_DIR / flavor / "Dockerfile"
+        assert dockerfile.is_file(), f"{flavor}: no shipped Dockerfile"
+        froms = [line.split()[1] for line in dockerfile.read_text().splitlines()
+                 if line.strip().lower().startswith("from ")]
+        assert froms, f"{flavor}: recipe declares no FROM"
+        assert any(image.startswith("node:") for image in froms), (
+            f"{flavor}: base is {froms!r} — cells need a node runtime to build "
+            "and test submissions, whatever the CLI itself ships as"
+        )

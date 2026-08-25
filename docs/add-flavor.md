@@ -100,6 +100,13 @@ $EDITOR templates/base/myflavor/Dockerfile
 This is where everything heavy lives: apt packages, runtime (`node:22-slim`
 / `python:3.12-slim`), `npm i -g …` or `pip install …`. Typical shape:
 
+**Base on `node:22-slim` even when your CLI is a standalone binary that
+needs no Node.** Cells are asked to `npm install`, build and run test
+suites in-container; a flavor without a JS runtime silently produces
+participants that cannot execute what they wrote and judges that grade the
+README. `agy` shipped that way and placed last for it — `docs/pitfalls.md`
+#15. The CLI goes *on* the runtime, not instead of it.
+
 ```dockerfile
 FROM node:22-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -140,7 +147,7 @@ in schema, missing base). `cook` fails with a clear exit code if
 - **Subscription OAuth + npm-installed CLI:**
   `templates/cook/participants/claude/` (layout B, base = node:22-slim + npm).
 - **Standalone binary via install script:** `agy` (layout B,
-  base = debian-slim + `curl … | bash`) — also the example for a CLI
+  base = node:22-slim + `curl … | bash`) — also the example for a CLI
   whose creds live in the OS keyring, bridged to a file by `_snapshot_agy`.
 - **Plain-file auth (`~/.<cli>/auth.json`)**: `codex` — the simplest
   example with `_snapshot_codex` in `creds.py`.

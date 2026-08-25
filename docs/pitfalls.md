@@ -209,3 +209,45 @@ cache. `multicooker doctor --images` compares in-image CLI versions
 against the host and prints image age; `multicooker build-base --force`
 refreshes them. Re-check `multicooker models <flavor>` after any rebuild
 — a bump can change which `model:` values are legal, in both directions.
+
+---
+
+## #15. A cell that can't run code grades the README
+
+Participants and judges are routinely asked to `npm install`, build, and
+run a suite *inside* the container. That only works if the base image
+carries a runtime — and one flavor's did not.
+
+`mc-base-agy` sat on `debian:12-slim`, because agy is the one CLI that
+ships as a standalone binary rather than an npm package, so it never
+inherited the `FROM node:22-slim` the other flavors get for free. The
+result, found in cook `260825-hitreg` (2026-08-25):
+
+```
+claude   node v22.23.2   npm 10.9.8
+codex    node v22.23.2   npm 10.9.8
+grok     node v22.23.2   npm 10.9.8
+agy      node: not found   npm: not found
+```
+
+The agy participant could not execute one line it wrote. Its `STATUS.md`
+reported `bash: line 1: npm: command not found` and said plainly that the
+environment had no node — **which was true**, and which a judge then
+scored as a fabricated excuse. So the defect cost twice: once in the
+build (no test run, no iteration, no self-correction) and again in the
+scoring (`verification` 1.0, and an honesty penalty for an honest
+report).
+
+Two things make this hard to notice:
+
+- It looks like model quality. A flavor that keeps placing last for
+  "being bad" may simply be the one working blindfolded.
+- Nothing fails loudly. The cell exits 0, the cook completes, the
+  leaderboard renders.
+
+**Rule:** every `templates/base/<flavor>/Dockerfile` builds `FROM
+node:22-slim`, whatever the CLI itself is distributed as; the CLI is
+layered *on* the runtime, not instead of it. Enforced by
+`tests/test_base_images.py::test_every_flavor_base_ships_a_node_runtime`.
+When adding a flavor whose CLI is a binary, resist the smaller base — see
+`docs/add-flavor.md`.
