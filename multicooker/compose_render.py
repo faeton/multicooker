@@ -229,6 +229,14 @@ def _apply_limits(service: dict, limits: dict[str, Any]) -> None:
     if limits["cpus"] is not None:
         service["cpus"] = limits["cpus"]
     service["pids_limit"] = limits["pids_limit"]
+    # tini as PID 1. Without it the agent CLI is PID 1 and never reaps
+    # orphaned children, so every exited grandchild (headless chromium,
+    # esbuild, the shell behind a Bash tool call) becomes a permanent
+    # zombie. Two costs, both observed in 260831-algotune: the process
+    # table fills toward pids_limit, and a tool call can block forever
+    # waiting on the exit status of a child nothing will ever reap —
+    # a busy-spin at 100% CPU that no timeout clears.
+    service["init"] = True
     service["oom_score_adj"] = host_profile.DEFAULT_OOM_SCORE_ADJ
     soft, hard = host_profile.DEFAULT_NOFILE
     service["ulimits"] = {"nofile": {"soft": soft, "hard": hard}}
