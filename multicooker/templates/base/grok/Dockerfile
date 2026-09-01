@@ -12,7 +12,7 @@
 # list than the host. Verify after bumping — see docs/pitfalls.md #13.
 FROM node:22-slim
 
-ARG GROK_VERSION=1.0.3
+ARG GROK_VERSION=1.0.13
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
