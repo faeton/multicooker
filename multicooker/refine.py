@@ -2,8 +2,8 @@
 
 Iteration mode (vs cook's bake-off mode). Each participant sees:
   - their own previous round's `./out/` (in place, RW — they edit/replace)
-  - inline shared FEEDBACK.md and per-participant FEEDBACK_<flavor>.md content
-    embedded in PROMPT.txt
+  - inline shared FEEDBACK.md and per-participant FEEDBACK_<participant>.md
+    (falling back to FEEDBACK_<flavor>.md) embedded in PROMPT.txt
   - same BRIEF.md and raw/ as before
 
 Previous round's outputs are snapshotted to cooks/<task>/rounds/<N>/<p>/
@@ -123,16 +123,37 @@ def _snapshot_previous(cook_dir: Path, participants: list[dict],
 
 def _build_prompt(cook_dir: Path, participant: dict, round_num: int,
                   shared_fb: str, brief: str) -> str:
-    flavor = participant.get("flavor", participant["name"])
+    name = participant["name"]
+    flavor = participant.get("flavor", name)
     parts = [REFINE_PROMPT_HEADER.format(
         round_num=round_num, prev_round=round_num - 1,
         shared_feedback=shared_fb.strip() or "(none provided)",
     )]
-    personal_path = cook_dir / f"FEEDBACK_{flavor}.md"
-    if personal_path.exists():
+    # Per-participant feedback is addressed by participant *name* first —
+    # that's the handle every other command uses (`--participants chef`) and
+    # the one CLAUDE.md documents. Flavor is kept as a fallback so existing
+    # FEEDBACK_<flavor>.md files keep working. The distinction is invisible
+    # until a cook names a participant something other than its flavor (a
+    # chef cell is `name=chef, flavor=triad`), and then a file written under
+    # the obvious name was silently ignored for the whole round.
+    personal_path = next(
+        (c for c in (cook_dir / f"FEEDBACK_{name}.md",
+                     cook_dir / f"FEEDBACK_{flavor}.md") if c.exists()),
+        None,
+    )
+    if personal_path is not None:
+        print(f"[refine] {name}: personal feedback from {personal_path.name}",
+              flush=True)
         parts.append(REFINE_PROMPT_PERSONAL.format(
             personal_feedback=personal_path.read_text().strip()
         ))
+    else:
+        stray = sorted(cook_dir.glob("FEEDBACK_*.md"))
+        if stray:
+            # Loud, because the failure mode is a full round of compute spent
+            # ignoring the instructions someone wrote.
+            print(f"[refine] {name}: no FEEDBACK_{name}.md or FEEDBACK_{flavor}.md "
+                  f"— ignoring {', '.join(s.name for s in stray)}", flush=True)
     parts.append(REFINE_PROMPT_FOOTER.format(brief=brief))
     return "\n".join(parts)
 
