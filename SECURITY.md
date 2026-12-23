@@ -10,8 +10,10 @@ container is the sandbox. The threat model is documented in
 
 ## Reporting a vulnerability
 
-If you believe you've found a security issue, please **don't** open a
-public GitHub issue. Email **faeton@gmail.com** with:
+If you believe you've found a security issue, please **don't** post the
+details publicly. Open a GitHub issue that only asks for a private
+contact, with no details of the problem. Once we have a private channel,
+send:
 
 - a description of the issue;
 - a minimal reproducer if possible;
